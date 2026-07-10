@@ -1,0 +1,22 @@
+{
+    "reference_tables": [
+        {
+            "file": "centers_data.parquet",
+            "tag": "[Location]",
+            "key_columns": ["center_name"],
+            "state_name": "Centers"
+        },
+        {
+            "file": "doctors_schedule.parquet",
+            "tag": "[Consultant]",
+            "key_columns": ["doctor_name", "location_name"],
+            "state_name": "DoctorsSchedule"
+        },
+        {
+            "file": "tests_data.parquet",
+            "tag": "[Test]",
+            "key_columns": ["test_name"],
+            "state_name": "Tests"
+        }
+    ]
+}

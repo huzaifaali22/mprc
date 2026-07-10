@@ -1,0 +1,162 @@
+// Generic typed-column Parquet table I/O shared by every indexer/retriever
+// module. Every schema in this project only ever uses Int64 or Utf8 columns.
+
+use arrow::array::{Array, ArrayRef, Int64Array, StringArray};
+use arrow::datatypes::{DataType, Field, Schema};
+use arrow::record_batch::RecordBatch;
+use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+use parquet::arrow::ArrowWriter;
+use std::collections::HashMap;
+use std::error::Error;
+use std::fs::File;
+use std::sync::Arc;
+
+pub enum Column {
+    Int64(Vec<i64>),
+    Utf8(Vec<Option<String>>),
+}
+
+#[derive(Default)]
+pub struct Table {
+    pub columns: Vec<(String, Column)>,
+    pub num_rows: usize,
+}
+
+impl Table {
+    pub fn new() -> Self {
+        Table::default()
+    }
+
+    pub fn add_int64(&mut self, name: &str, data: Vec<i64>) {
+        self.num_rows = self.num_rows.max(data.len());
+        self.columns.push((name.to_string(), Column::Int64(data)));
+    }
+
+    pub fn add_utf8(&mut self, name: &str, data: Vec<Option<String>>) {
+        self.num_rows = self.num_rows.max(data.len());
+        self.columns.push((name.to_string(), Column::Utf8(data)));
+    }
+
+    pub fn get_int64(&self, name: &str) -> Option<&Vec<i64>> {
+        self.columns.iter().find(|(n, _)| n == name).and_then(|(_, c)| match c {
+            Column::Int64(v) => Some(v),
+            _ => None,
+        })
+    }
+
+    pub fn get_utf8(&self, name: &str) -> Option<&Vec<Option<String>>> {
+        self.columns.iter().find(|(n, _)| n == name).and_then(|(_, c)| match c {
+            Column::Utf8(v) => Some(v),
+            _ => None,
+        })
+    }
+
+    pub fn row_str(&self, col: &str, row: usize) -> String {
+        self.get_utf8(col)
+            .and_then(|v| v.get(row))
+            .and_then(|o| o.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn row_i64(&self, col: &str, row: usize) -> i64 {
+        self.get_int64(col).and_then(|v| v.get(row)).copied().unwrap_or(0)
+    }
+}
+
+pub fn write_parquet(path: &str, table: &Table) -> Result<(), Box<dyn Error>> {
+    let mut fields = Vec::new();
+    let mut arrays: Vec<ArrayRef> = Vec::new();
+
+    for (name, col) in &table.columns {
+        match col {
+            Column::Int64(v) => {
+                fields.push(Field::new(name, DataType::Int64, false));
+                arrays.push(Arc::new(Int64Array::from(v.clone())));
+            }
+            Column::Utf8(v) => {
+                fields.push(Field::new(name, DataType::Utf8, true));
+                arrays.push(Arc::new(StringArray::from(v.clone())));
+            }
+        }
+    }
+
+    let schema = Arc::new(Schema::new(fields));
+    let batch = RecordBatch::try_new(schema.clone(), arrays)?;
+    let file = File::create(path)?;
+    let mut writer = ArrowWriter::try_new(file, schema, None)?;
+    writer.write(&batch)?;
+    writer.close()?;
+    Ok(())
+}
+
+pub fn row_to_json(table: &Table, row: usize) -> serde_json::Value {
+    let mut map = serde_json::Map::new();
+    for (name, col) in &table.columns {
+        let val = match col {
+            Column::Int64(v) => serde_json::Value::from(v.get(row).copied().unwrap_or(0)),
+            Column::Utf8(v) => match v.get(row).and_then(|o| o.clone()) {
+                Some(s) => serde_json::Value::String(s),
+                None => serde_json::Value::Null,
+            },
+        };
+        map.insert(name.clone(), val);
+    }
+    serde_json::Value::Object(map)
+}
+
+pub fn read_parquet(path: &str) -> Result<Table, Box<dyn Error>> {
+    let file = File::open(path)?;
+    let builder = ParquetRecordBatchReaderBuilder::try_new(file)?;
+    let reader = builder.build()?;
+
+    let mut int_cols: HashMap<String, Vec<i64>> = HashMap::new();
+    let mut str_cols: HashMap<String, Vec<Option<String>>> = HashMap::new();
+    let mut col_order: Vec<(String, bool)> = Vec::new();
+
+    for batch_result in reader {
+        let batch = batch_result?;
+        let schema = batch.schema();
+        for (i, field) in schema.fields().iter().enumerate() {
+            let name = field.name().clone();
+            let col = batch.column(i);
+            match field.data_type() {
+                DataType::Int64 => {
+                    let arr = col.as_any().downcast_ref::<Int64Array>().unwrap();
+                    let entry = int_cols.entry(name.clone()).or_default();
+                    for j in 0..arr.len() {
+                        entry.push(arr.value(j));
+                    }
+                    if !col_order.iter().any(|(n, _)| n == &name) {
+                        col_order.push((name.clone(), true));
+                    }
+                }
+                DataType::Utf8 => {
+                    let arr = col.as_any().downcast_ref::<StringArray>().unwrap();
+                    let entry = str_cols.entry(name.clone()).or_default();
+                    for j in 0..arr.len() {
+                        entry.push(if arr.is_null(j) {
+                            None
+                        } else {
+                            Some(arr.value(j).to_string())
+                        });
+                    }
+                    if !col_order.iter().any(|(n, _)| n == &name) {
+                        col_order.push((name.clone(), false));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let mut table = Table::new();
+    for (name, is_int) in col_order {
+        if is_int {
+            table.add_int64(&name, int_cols.remove(&name).unwrap_or_default());
+        } else {
+            table.add_utf8(&name, str_cols.remove(&name).unwrap_or_default());
+        }
+    }
+
+    Ok(table)
+}

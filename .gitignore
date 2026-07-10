@@ -1,0 +1,17 @@
+# build output
+/target
+
+# third-party WordNet database (large, download separately)
+/data/wordnet/
+
+# generated indexes / reference data (produced by cli build, gen_data,
+# create_mock_data, build_index_root, gen_queries)
+*.parquet
+*.siliq
+/paper_eval/queries.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

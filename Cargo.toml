@@ -1,0 +1,71 @@
+[package]
+name = "mprc_engine_rs"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "mprc_engine_rs"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cli"
+path = "src/bin/cli.rs"
+
+[[bin]]
+name = "build_index_root"
+path = "src/bin/build_index_root.rs"
+
+[[bin]]
+name = "create_mock_data"
+path = "src/bin/create_mock_data.rs"
+
+[[bin]]
+name = "dump_faqs"
+path = "src/bin/dump_faqs.rs"
+
+[[bin]]
+name = "mprc_4d_engine"
+path = "src/bin/mprc_4d_engine.rs"
+
+[[bin]]
+name = "mprc_token_engine"
+path = "src/bin/mprc_token_engine.rs"
+
+[[bin]]
+name = "mprc_token_engine_v2"
+path = "src/bin/mprc_token_engine_v2.rs"
+
+[[bin]]
+name = "gen_data"
+path = "src/bin/gen_data.rs"
+
+[[bin]]
+name = "gen_queries"
+path = "src/bin/gen_queries.rs"
+
+[[bin]]
+name = "run_eval"
+path = "src/bin/run_eval.rs"
+
+[[bin]]
+name = "ablation"
+path = "src/bin/ablation.rs"
+
+[[bin]]
+name = "run_semantic_eval"
+path = "src/bin/run_semantic_eval.rs"
+
+[dependencies]
+csv = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zip = "2"
+parquet = { version = "56", features = ["arrow"] }
+arrow = "56"
+calamine = "0.26"
+rust_xlsxwriter = "0.89"
+quick-xml = "0.37"
+pdf-extract = "0.7"
+rand = "0.8"
+regex = "1"
+indexmap = "2"
