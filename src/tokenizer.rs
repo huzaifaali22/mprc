@@ -3,6 +3,7 @@
 use crate::mprc_math::{get_valid_phase, STRIDE_Y};
 use crate::porter;
 use crate::wordnet::WordNet;
+use regex::Regex;
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
@@ -29,17 +30,50 @@ pub fn stopwords() -> &'static HashSet<&'static str> {
             "mustn", "mustn't", "needn", "needn't", "shan", "shan't", "shouldn", "shouldn't",
             "wasn", "wasn't", "weren", "weren't", "won", "won't", "wouldn", "wouldn't",
             "please", "tell", "know", "could",
+            // Roman Urdu function words (particles, pronouns, auxiliary/"to do"
+            // verb forms, question words) — mirrors the English stopwords
+            // above so mixed-language queries like "Awan town lab ka time kya
+            // h" or "kya ap ... provide krty h" don't have their content
+            // words (branch names, "time", "provide") drowned out by grammar.
+            "ka", "ki", "ke", "kaa", "kii", "kay",
+            "hai", "hain", "h", "hy", "ha", "hoga", "hogi", "hoon", "hun",
+            "ho", "hota", "hoti", "hotay", "hotey",
+            "kya", "kyun", "kiun", "kaisay", "kaise", "kese", "kahan", "kaha",
+            "kab", "kaun", "kis", "kisi", "kitna", "kitni", "kitne",
+            "kar", "kr", "krna", "karna", "krny", "karny", "krta", "karta",
+            "krti", "karti", "krte", "karte", "krty", "karty", "kiya", "kia",
+            "hua", "hui", "hue", "huay",
+            "ap", "aap", "tum", "tu", "hum", "hm", "unn", "un", "iss", "is",
+            "uss", "us", "ye", "yeh", "wo", "woh", "inn", "unhein", "unhe",
+            "mein", "me", "mujhe", "mjhy", "mera", "meri", "mere",
+            "tera", "teri", "tere", "uska", "uski", "uske", "iska", "iski", "iske",
+            "hamara", "hamari", "hamare",
+            "se", "sy", "ko", "ku", "pe", "pr", "par",
+            "tha", "thi", "thay", "the",
+            "raha", "rha", "rahi", "rhi", "rahay", "rhy", "rahey",
+            "liye", "liy", "lye", "wala", "wali", "walay", "waly",
+            "jo", "bhi", "nahi", "nahin", "nhi", "haan", "han",
+            "aur", "ya", "lekin", "magar", "agar", "phir", "abhi",
+            "sab", "sub", "bas", "bs", "sirf", "bhai", "yaar",
+            "tw", "to",
         ]
         .into_iter()
         .collect()
     })
 }
 
+/// Punctuation is stripped below, so a hyphenated "x-ray" already collapses
+/// to the single token "xray" — but a space-separated "x ray" would
+/// otherwise survive as two tokens ("x", "ray") that appear nowhere else in
+/// the corpus, silently breaking matching. Canonicalize all three spellings
+/// ("xray", "x-ray", "x ray") to "xray" up front so they tokenize identically.
 fn normalize(text: &str) -> String {
-    text.to_lowercase()
-        .chars()
-        .filter(|c| !c.is_ascii_punctuation())
-        .collect()
+    static XRAY_RE: OnceLock<Regex> = OnceLock::new();
+    let re = XRAY_RE.get_or_init(|| Regex::new(r"(?i)\bx[\s-]*ray\b").unwrap());
+
+    let lower = text.to_lowercase();
+    let merged = re.replace_all(&lower, "xray");
+    merged.chars().filter(|c| !c.is_ascii_punctuation()).collect()
 }
 
 /// Cleans, tokenizes, removes stopwords, splits concatenated compound words

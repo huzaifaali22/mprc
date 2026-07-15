@@ -92,11 +92,13 @@ impl TopologicalStreamTagger {
             return Vec::new();
         }
 
-        // OOV check: fail closed if any token doesn't exist in the embeddings database.
-        for token in &tokens {
-            if !self.token_index.contains_key(token) {
-                return Vec::new();
-            }
+        // OOV check: fail closed only if the query is entirely unrecognized —
+        // a single unknown token (typo, unregistered word, a Roman Urdu
+        // filler word we haven't added to stopwords yet, etc.) is simply
+        // skipped by the `continue` in the scoring loop below, rather than
+        // discarding an otherwise-matchable query outright.
+        if tokens.iter().all(|t| !self.token_index.contains_key(t)) {
+            return Vec::new();
         }
 
         let num_objs = self.unified_dict.len();
