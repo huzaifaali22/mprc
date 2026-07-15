@@ -22,7 +22,6 @@ pub fn read_faqs(path: &str) -> Result<Vec<Faq>, Box<dyn Error>> {
 
     let mut faqs = Vec::new();
     let mut q: Option<String> = None;
-    let mut ext_ref: Option<String> = None;
 
     for row in range.rows() {
         if row.len() < 2 {
@@ -36,17 +35,20 @@ pub fn read_faqs(path: &str) -> Result<Vec<Faq>, Box<dyn Error>> {
 
         if tag == "Question:" {
             q = Some(val);
-            ext_ref = None;
         } else if tag == "Answer:" {
             if let Some(qq) = q.take() {
                 faqs.push(Faq {
                     q: qq,
                     a: val,
-                    external_ref: ext_ref.take(),
+                    external_ref: None,
                 });
             }
         } else if tag == "ExternalRef:" {
-            ext_ref = Some(val);
+            // Always follows this FAQ's own Answer: row (before the next
+            // Question:), so it updates the FAQ just pushed.
+            if let Some(last) = faqs.last_mut() {
+                last.external_ref = Some(val);
+            }
         }
     }
 

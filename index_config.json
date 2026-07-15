@@ -1,16 +1,16 @@
 {
     "reference_tables": [
         {
-            "file": "centers_data.parquet",
+            "file": "location.parquet",
             "tag": "[Location]",
-            "key_columns": ["center_name"],
-            "state_name": "Centers"
+            "key_columns": ["branch_alias"],
+            "state_name": "Branches"
         },
         {
-            "file": "doctors_schedule.parquet",
-            "tag": "[Consultant]",
-            "key_columns": ["doctor_name", "location_name"],
-            "state_name": "DoctorsSchedule"
+            "file": "xray_services.parquet",
+            "tag": "[XRay]",
+            "key_columns": ["X-ray Name"],
+            "state_name": "XRayServices"
         },
         {
             "file": "tests_data.parquet",
@@ -88,6 +88,30 @@
                 "subject"
             ],
             "state_name": "Company"
+        },
+        {
+            "file": "portable_xray_cities.parquet",
+            "tag": "[City]",
+            "key_columns": ["City"],
+            "state_name": "PortableXRayCities"
+        },
+        {
+            "file": "discount_offers.parquet",
+            "tag": "[RadService]",
+            "key_columns": ["Radiology Service", "City"],
+            "state_name": "DiscountOffers"
+        },
+        {
+            "file": "vaccines.parquet",
+            "tag": "[Vaccine]",
+            "key_columns": ["Vaccine Name"],
+            "state_name": "Vaccines"
+        },
+        {
+            "file": "home_care_cities.parquet",
+            "tag": "[City]",
+            "key_columns": ["City"],
+            "state_name": "HomeCareCities"
         }
     ]
 }

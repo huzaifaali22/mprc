@@ -7,7 +7,7 @@ use mprc_engine_rs::parquet_io::{self, Table};
 use mprc_engine_rs::tokenizer::{get_tokens_simple, hash_word};
 use mprc_engine_rs::xlsx_io;
 
-const FAQ_XLSX_PATH: &str = "C:/Users/Huzaifa Ali/Downloads/Agentix FAQ's.xlsx";
+const FAQ_XLSX_PATH: &str = "C:/Users/Huzaifa Ali/Downloads/Agentix FAQ's (1).xlsx";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("1. Loading FAQs from Downloads...");
@@ -42,6 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     faq_table.add_int64("faq_id", (0..faqs.len() as i64).collect());
     faq_table.add_utf8("q", faqs.iter().map(|f| Some(f.q.clone())).collect());
     faq_table.add_utf8("a", faqs.iter().map(|f| Some(f.a.clone())).collect());
+    faq_table.add_utf8("external_ref", faqs.iter().map(|f| f.external_ref.clone()).collect());
     parquet_io::write_parquet("faqs_metadata.parquet", &faq_table)?;
 
     let mut emb_table = Table::new();

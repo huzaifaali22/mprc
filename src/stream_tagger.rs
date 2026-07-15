@@ -15,6 +15,7 @@ pub struct UnifiedEntry {
     pub tag: String,
     pub type_: String,
     pub raw_answer: Option<String>,
+    pub external_ref: Option<String>,
 }
 
 #[derive(Clone)]
@@ -58,6 +59,7 @@ impl TopologicalStreamTagger {
                 tag: dict_table.row_str("tag", row),
                 type_: dict_table.row_str("type", row),
                 raw_answer: dict_table.get_utf8("raw_answer").and_then(|v| v.get(row)).and_then(|o| o.clone()),
+                external_ref: dict_table.get_utf8("external_ref").and_then(|v| v.get(row)).and_then(|o| o.clone()),
             };
             obj_lengths.insert(entry.obj_id, tokenizer::get_tokens(&entry.text, wn).len());
             unified_dict.push(entry);
