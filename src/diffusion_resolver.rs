@@ -19,6 +19,49 @@ struct StateEntry {
 pub struct TopologicalDiffusionResolver {
     state_rows: Vec<StateEntry>,
     table_tags: HashMap<String, HashSet<String>>,
+    data_dir: String,
+}
+
+fn lookup_day_text(code: &str, data_dir: &str) -> Option<String> {
+    let table = parquet_io::read_parquet(&format!("{}/days_code.parquet", data_dir)).ok()?;
+    (0..table.num_rows)
+        .find(|&row| table.row_str("day_code", row) == code)
+        .map(|row| table.row_str("day_text", row))
+}
+
+fn translate_state_days_code(state: &mut serde_json::Value, data_dir: &str) {
+    let serde_json::Value::Object(map) = state else { return };
+    let Some(codes) = map.get("days").and_then(|v| v.as_array()).cloned() else { return };
+    let decoded: Vec<serde_json::Value> = codes
+        .iter()
+        .filter_map(|v| v.as_i64())
+        .map(|code| match lookup_day_text(&code.to_string(), data_dir) {
+            Some(text) => serde_json::Value::String(text),
+            None => serde_json::Value::Number(code.into()),
+        })
+        .collect();
+    map.insert("days".to_string(), serde_json::Value::Array(decoded));
+}
+
+fn lookup_specialty_text(code: &str, data_dir: &str) -> Option<String> {
+    let table = parquet_io::read_parquet(&format!("{}/specialty_codes.parquet", data_dir)).ok()?;
+    (0..table.num_rows)
+        .find(|&row| table.row_str("specialty_code", row) == code)
+        .map(|row| table.row_str("specialty_text", row))
+}
+
+fn translate_state_specialty_code(state: &mut serde_json::Value, data_dir: &str) {
+    let serde_json::Value::Object(map) = state else { return };
+    let Some(codes) = map.get("specialty").and_then(|v| v.as_array()).cloned() else { return };
+    let decoded: Vec<serde_json::Value> = codes
+        .iter()
+        .filter_map(|v| v.as_i64())
+        .map(|code| match lookup_specialty_text(&code.to_string(), data_dir) {
+            Some(text) => serde_json::Value::String(text),
+            None => serde_json::Value::Number(code.into()),
+        })
+        .collect();
+    map.insert("specialty".to_string(), serde_json::Value::Array(decoded));
 }
 
 fn row_str_values(data: &serde_json::Value) -> Vec<String> {
@@ -96,7 +139,7 @@ impl TopologicalDiffusionResolver {
             }
         }
 
-        Ok(TopologicalDiffusionResolver { state_rows, table_tags })
+        Ok(TopologicalDiffusionResolver { state_rows, table_tags, data_dir: data_dir.to_string() })
     }
 
     pub fn resolve(&self, blocks: &[Block], wn: &WordNet) -> Option<serde_json::Value> {
@@ -170,8 +213,10 @@ impl TopologicalDiffusionResolver {
                 }
             }
 
-            if best_row.is_some() {
-                return best_row;
+            if let Some(mut row) = best_row {
+                translate_state_days_code(&mut row, &self.data_dir);
+                translate_state_specialty_code(&mut row, &self.data_dir);
+                return Some(row);
             }
         }
 

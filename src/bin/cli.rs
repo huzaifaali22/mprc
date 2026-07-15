@@ -3,15 +3,53 @@
 use mprc_engine_rs::diffusion_resolver::TopologicalDiffusionResolver;
 use mprc_engine_rs::doc_indexer::ingest_document;
 use mprc_engine_rs::doc_retriever::DocumentRetriever;
+use mprc_engine_rs::extractor::format_template;
 use mprc_engine_rs::indexer::build_index;
 use mprc_engine_rs::pyfmt::python_dict_repr;
 use mprc_engine_rs::stream_tagger::TopologicalStreamTagger;
 use mprc_engine_rs::wordnet::WordNet;
+use std::collections::HashMap;
 use std::env;
 use std::process::exit;
 
 fn get_flag(args: &[String], flag: &str) -> Option<String> {
     args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned()
+}
+
+fn value_to_str(v: &serde_json::Value) -> String {
+    match v {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Array(arr) => arr.iter().map(value_to_str).collect::<Vec<_>>().join(", "),
+        serde_json::Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/// Picks just the field the query actually asked about out of a fully
+/// resolved reference-table row (e.g. doctors_data.parquet's whole record),
+/// so "what is the fee of X" answers with the fee, not the entire row.
+const FIELD_TEMPLATES: &[(&[&str], &str, &str)] = &[
+    (&["fee", "price", "cost", "charge"], "fee", "The fee for {doctor_name} is {fee}."),
+    (&["day", "days", "available", "schedule"], "days", "{doctor_name} is available on {days}."),
+    (&["timing", "time", "hours"], "timing", "The timings for {doctor_name} are {timing}."),
+    (&["speciality", "specialty", "expert", "expertise"], "specialty", "{doctor_name}'s specialty is {specialty}."),
+];
+
+fn resolve_field_answer(query_text: &str, state: &serde_json::Value) -> Option<String> {
+    let serde_json::Value::Object(map) = state else { return None };
+    let q = query_text.to_lowercase();
+
+    let format_dict: HashMap<String, String> =
+        map.iter().map(|(k, v)| (k.clone(), value_to_str(v))).collect();
+
+    for (keywords, required_field, template) in FIELD_TEMPLATES {
+        if keywords.iter().any(|kw| q.contains(kw)) && format_dict.contains_key(*required_field) {
+            if let Ok(answer) = format_template(template, &format_dict) {
+                return Some(answer);
+            }
+        }
+    }
+    None
 }
 
 fn main() {
@@ -64,19 +102,26 @@ fn main() {
             println!("{}", tagged_stream);
 
             println!("\n--- DIFFUSION RESOLUTION ---");
-            match resolver.resolve(&blocks, &wn) {
-                Some(state) => println!("-> Resonant Database State: {}", python_dict_repr(&state)),
+            let state = resolver.resolve(&blocks, &wn);
+            match &state {
+                Some(s) => println!("-> Resonant Database State: {}", python_dict_repr(s)),
                 None => println!("-> No dynamic state resolved."),
             }
 
-            let faq_match = blocks
-                .iter()
-                .filter(|b| b.obj.type_ == "INTENT")
-                .max_by(|a, b| a.score.partial_cmp(&b.score).unwrap());
-            if let Some(block) = faq_match {
-                if let Some(answer) = &block.obj.raw_answer {
-                    println!("\n--- FAQ ANSWER ---");
-                    println!("{}", answer);
+            let field_answer = state.as_ref().and_then(|s| resolve_field_answer(&text, s));
+            if let Some(answer) = field_answer {
+                println!("\n--- FAQ ANSWER ---");
+                println!("{}", answer);
+            } else {
+                let faq_match = blocks
+                    .iter()
+                    .filter(|b| b.obj.type_ == "INTENT")
+                    .max_by(|a, b| a.score.partial_cmp(&b.score).unwrap());
+                if let Some(block) = faq_match {
+                    if let Some(answer) = &block.obj.raw_answer {
+                        println!("\n--- FAQ ANSWER ---");
+                        println!("{}", answer);
+                    }
                 }
             }
         }

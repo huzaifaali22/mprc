@@ -125,7 +125,7 @@ impl TopologicalExtractor {
     }
 }
 
-fn format_template(template: &str, values: &HashMap<String, String>) -> Result<String, String> {
+pub fn format_template(template: &str, values: &HashMap<String, String>) -> Result<String, String> {
     let mut result = String::new();
     let mut chars = template.chars().peekable();
 

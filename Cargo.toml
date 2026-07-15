@@ -55,6 +55,18 @@ path = "src/bin/ablation.rs"
 name = "run_semantic_eval"
 path = "src/bin/run_semantic_eval.rs"
 
+[[bin]]
+name = "gen_days_code"
+path = "src/bin/gen_days_code.rs"
+
+[[bin]]
+name = "add_doctor_days"
+path = "src/bin/add_doctor_days.rs"
+
+[[bin]]
+name = "gen_doctor_timings"
+path = "src/bin/gen_doctor_timings.rs"
+
 [dependencies]
 csv = "1"
 serde = { version = "1", features = ["derive"] }

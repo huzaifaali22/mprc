@@ -17,6 +17,12 @@
             "tag": "[Test]",
             "key_columns": ["test_name"],
             "state_name": "Tests"
+        },
+        {
+            "file": "doctors_data.parquet",
+            "tag": "[Doctor]",
+            "key_columns": ["doctor_name"],
+            "state_name": "DoctorTiming"
         }
     ]
 }

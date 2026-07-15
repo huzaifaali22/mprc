@@ -1,7 +1,7 @@
 // Generic typed-column Parquet table I/O shared by every indexer/retriever
-// module. Every schema in this project only ever uses Int64 or Utf8 columns.
+// module. Schemas in this project use Int64, Utf8, or List<Int64> columns.
 
-use arrow::array::{Array, ArrayRef, Int64Array, StringArray};
+use arrow::array::{Array, ArrayRef, Int64Array, Int64Builder, ListArray, ListBuilder, StringArray};
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::record_batch::RecordBatch;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
@@ -14,6 +14,7 @@ use std::sync::Arc;
 pub enum Column {
     Int64(Vec<i64>),
     Utf8(Vec<Option<String>>),
+    Int64List(Vec<Vec<i64>>),
 }
 
 #[derive(Default)]
@@ -35,6 +36,11 @@ impl Table {
     pub fn add_utf8(&mut self, name: &str, data: Vec<Option<String>>) {
         self.num_rows = self.num_rows.max(data.len());
         self.columns.push((name.to_string(), Column::Utf8(data)));
+    }
+
+    pub fn add_int64_list(&mut self, name: &str, data: Vec<Vec<i64>>) {
+        self.num_rows = self.num_rows.max(data.len());
+        self.columns.push((name.to_string(), Column::Int64List(data)));
     }
 
     pub fn get_int64(&self, name: &str) -> Option<&Vec<i64>> {
@@ -63,6 +69,21 @@ impl Table {
     }
 }
 
+fn int64_list_field(name: &str) -> Field {
+    Field::new(name, DataType::List(Arc::new(Field::new("item", DataType::Int64, true))), false)
+}
+
+fn build_int64_list_array(data: &[Vec<i64>]) -> ListArray {
+    let mut builder = ListBuilder::new(Int64Builder::new());
+    for row in data {
+        for v in row {
+            builder.values().append_value(*v);
+        }
+        builder.append(true);
+    }
+    builder.finish()
+}
+
 pub fn write_parquet(path: &str, table: &Table) -> Result<(), Box<dyn Error>> {
     let mut fields = Vec::new();
     let mut arrays: Vec<ArrayRef> = Vec::new();
@@ -76,6 +97,10 @@ pub fn write_parquet(path: &str, table: &Table) -> Result<(), Box<dyn Error>> {
             Column::Utf8(v) => {
                 fields.push(Field::new(name, DataType::Utf8, true));
                 arrays.push(Arc::new(StringArray::from(v.clone())));
+            }
+            Column::Int64List(v) => {
+                fields.push(int64_list_field(name));
+                arrays.push(Arc::new(build_int64_list_array(v)));
             }
         }
     }
@@ -98,10 +123,17 @@ pub fn row_to_json(table: &Table, row: usize) -> serde_json::Value {
                 Some(s) => serde_json::Value::String(s),
                 None => serde_json::Value::Null,
             },
+            Column::Int64List(v) => serde_json::Value::from(v.get(row).cloned().unwrap_or_default()),
         };
         map.insert(name.clone(), val);
     }
     serde_json::Value::Object(map)
+}
+
+enum ColKind {
+    Int64,
+    Utf8,
+    Int64List,
 }
 
 pub fn read_parquet(path: &str) -> Result<Table, Box<dyn Error>> {
@@ -111,7 +143,8 @@ pub fn read_parquet(path: &str) -> Result<Table, Box<dyn Error>> {
 
     let mut int_cols: HashMap<String, Vec<i64>> = HashMap::new();
     let mut str_cols: HashMap<String, Vec<Option<String>>> = HashMap::new();
-    let mut col_order: Vec<(String, bool)> = Vec::new();
+    let mut list_cols: HashMap<String, Vec<Vec<i64>>> = HashMap::new();
+    let mut col_order: Vec<(String, ColKind)> = Vec::new();
 
     for batch_result in reader {
         let batch = batch_result?;
@@ -127,7 +160,7 @@ pub fn read_parquet(path: &str) -> Result<Table, Box<dyn Error>> {
                         entry.push(arr.value(j));
                     }
                     if !col_order.iter().any(|(n, _)| n == &name) {
-                        col_order.push((name.clone(), true));
+                        col_order.push((name.clone(), ColKind::Int64));
                     }
                 }
                 DataType::Utf8 => {
@@ -141,7 +174,19 @@ pub fn read_parquet(path: &str) -> Result<Table, Box<dyn Error>> {
                         });
                     }
                     if !col_order.iter().any(|(n, _)| n == &name) {
-                        col_order.push((name.clone(), false));
+                        col_order.push((name.clone(), ColKind::Utf8));
+                    }
+                }
+                DataType::List(_) => {
+                    let arr = col.as_any().downcast_ref::<ListArray>().unwrap();
+                    let entry = list_cols.entry(name.clone()).or_default();
+                    for j in 0..arr.len() {
+                        let values = arr.value(j);
+                        let values = values.as_any().downcast_ref::<Int64Array>().unwrap();
+                        entry.push(values.iter().map(|v| v.unwrap_or(0)).collect());
+                    }
+                    if !col_order.iter().any(|(n, _)| n == &name) {
+                        col_order.push((name.clone(), ColKind::Int64List));
                     }
                 }
                 _ => {}
@@ -150,11 +195,11 @@ pub fn read_parquet(path: &str) -> Result<Table, Box<dyn Error>> {
     }
 
     let mut table = Table::new();
-    for (name, is_int) in col_order {
-        if is_int {
-            table.add_int64(&name, int_cols.remove(&name).unwrap_or_default());
-        } else {
-            table.add_utf8(&name, str_cols.remove(&name).unwrap_or_default());
+    for (name, kind) in col_order {
+        match kind {
+            ColKind::Int64 => table.add_int64(&name, int_cols.remove(&name).unwrap_or_default()),
+            ColKind::Utf8 => table.add_utf8(&name, str_cols.remove(&name).unwrap_or_default()),
+            ColKind::Int64List => table.add_int64_list(&name, list_cols.remove(&name).unwrap_or_default()),
         }
     }
 
