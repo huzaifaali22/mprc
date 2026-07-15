@@ -13,7 +13,41 @@ use std::path::Path;
 struct StateEntry {
     table_name: String,
     raw_data: String,
+    key_cols: String,
     q_sin: [i64; 4],
+}
+
+/// If the query named any attribute (ATTR block, tag = "[column]"), keep only the
+/// row's key columns plus those requested columns; otherwise return the whole row.
+/// A requested column absent from this row is simply skipped.
+fn project_row(row: serde_json::Value, key_cols: &str, blocks: &[Block]) -> serde_json::Value {
+    let attr_cols: Vec<String> = blocks
+        .iter()
+        .filter(|b| b.obj.type_ == "ATTR")
+        .map(|b| b.obj.tag.trim_start_matches('[').trim_end_matches(']').to_string())
+        .collect();
+    if attr_cols.is_empty() {
+        return row;
+    }
+    let Some(obj) = row.as_object() else {
+        return row;
+    };
+    let mut proj = serde_json::Map::new();
+    for k in key_cols.split(',').filter(|k| !k.is_empty()) {
+        if let Some(v) = obj.get(k) {
+            proj.insert(k.to_string(), v.clone());
+        }
+    }
+    for c in &attr_cols {
+        if let Some(v) = obj.get(c) {
+            proj.insert(c.clone(), v.clone());
+        }
+    }
+    if proj.is_empty() {
+        row
+    } else {
+        serde_json::Value::Object(proj)
+    }
 }
 
 pub struct TopologicalDiffusionResolver {
@@ -50,6 +84,7 @@ impl TopologicalDiffusionResolver {
                     state_rows.push(StateEntry {
                         table_name: table.row_str("table_name", row),
                         raw_data: table.row_str("raw_data", row),
+                        key_cols: table.row_str("key_cols", row),
                         q_sin: [
                             table.row_i64("q_sin_0", row),
                             table.row_i64("q_sin_1", row),
@@ -144,6 +179,7 @@ impl TopologicalDiffusionResolver {
             let (q_sin, _) = get_composite_tensor(&composite_query, wn);
 
             let mut best_row: Option<serde_json::Value> = None;
+            let mut best_key = String::new();
             let mut min_dist = i64::MAX;
 
             for s in self.state_rows.iter().filter(|s| &s.table_name == table_name) {
@@ -167,11 +203,12 @@ impl TopologicalDiffusionResolver {
                 if dist < min_dist {
                     min_dist = dist;
                     best_row = Some(data);
+                    best_key = s.key_cols.clone();
                 }
             }
 
-            if best_row.is_some() {
-                return best_row;
+            if let Some(row) = best_row {
+                return Some(project_row(row, &best_key, blocks));
             }
         }
 
