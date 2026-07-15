@@ -85,10 +85,38 @@ fn ingest_reference_table(parquet_path: &str, tag_name: &str, key_columns: &[Str
     out
 }
 
+/// Attribute entries: every non-key column of a reference table becomes a
+/// taggable word whose tag IS the column name in brackets — no synthetic label.
+/// `price` -> text "price", tag "[price]"; `where_to_get` -> text "where to get",
+/// tag "[where_to_get]". The resolver strips the brackets back to the raw column
+/// name to project that one field out of the resolved row.
+fn ingest_attribute_names(parquet_path: &str, key_columns: &[String]) -> Vec<DictEntry> {
+    let mut out = Vec::new();
+    let Ok(table) = parquet_io::read_parquet(parquet_path) else {
+        return out;
+    };
+    for (name, _) in &table.columns {
+        if key_columns.iter().any(|k| k == name) {
+            continue;
+        }
+        out.push(DictEntry {
+            obj_id: 0,
+            text: name.replace('_', " ").to_lowercase(),
+            tag: format!("[{}]", name),
+            type_: "ATTR".to_string(),
+            raw_answer: None,
+        });
+    }
+    out
+}
+
 pub struct StateRow {
     pub state_id: String,
     pub table_name: String,
     pub raw_data: String,
+    /// Comma-joined key column names, so the resolver can keep the row's
+    /// identifying fields when it projects down to a requested attribute.
+    pub key_cols: String,
     pub q_sin: [i64; 4],
     pub a_cos: [i64; 4],
 }
@@ -121,6 +149,7 @@ fn ingest_database_states(
             state_id: format!("{}_{}", table_name, row),
             table_name: table_name.to_string(),
             raw_data: serde_json::to_string(&raw_data).unwrap(),
+            key_cols: key_columns.join(","),
             q_sin: comp_sin,
             a_cos: comp_cos,
         });
@@ -243,6 +272,18 @@ pub fn build_index(
         unified_dictionary.extend(ingest_reference_table(&table_path, &t.tag, &t.key_columns));
     }
 
+    // Column names become taggable attribute words (tag = the column name itself),
+    // deduped so "price" seen in several tables is indexed once.
+    let mut seen_attr: HashSet<String> = HashSet::new();
+    for t in &config.reference_tables {
+        let table_path = format!("{}/{}", output_dir, t.file);
+        for e in ingest_attribute_names(&table_path, &t.key_columns) {
+            if seen_attr.insert(e.text.clone()) {
+                unified_dictionary.push(e);
+            }
+        }
+    }
+
     let faqs = xlsx_io::read_faqs(data_path)?;
     for (i, faq) in faqs.iter().enumerate() {
         unified_dictionary.push(DictEntry {
@@ -326,6 +367,7 @@ pub fn build_index(
         state_table.add_utf8("state_id", states.iter().map(|s| Some(s.state_id.clone())).collect());
         state_table.add_utf8("table_name", states.iter().map(|s| Some(s.table_name.clone())).collect());
         state_table.add_utf8("raw_data", states.iter().map(|s| Some(s.raw_data.clone())).collect());
+        state_table.add_utf8("key_cols", states.iter().map(|s| Some(s.key_cols.clone())).collect());
         for i in 0..4 {
             state_table.add_int64(&format!("q_sin_{}", i), states.iter().map(|s| s.q_sin[i]).collect());
         }

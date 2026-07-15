@@ -23,6 +23,71 @@
             "tag": "[Doctor]",
             "key_columns": ["doctor_name"],
             "state_name": "DoctorTiming"
+        },
+        {
+            "file": "branches_data.parquet",
+            "tag": "[Branch]",
+            "key_columns": [
+                "branch_alias"
+            ],
+            "state_name": "Branches"
+        },
+        {
+            "file": "loyalty_cards_data.parquet",
+            "tag": "[Card]",
+            "key_columns": [
+                "card_name"
+            ],
+            "state_name": "LoyaltyCards"
+        },
+        {
+            "file": "services_data.parquet",
+            "tag": "[Service]",
+            "key_columns": [
+                "services"
+            ],
+            "state_name": "Services"
+        },
+        {
+            "file": "bloodbank_general_data.parquet",
+            "tag": "[BloodBank]",
+            "key_columns": [
+                "subject"
+            ],
+            "state_name": "BloodBanks"
+        },
+        {
+            "file": "bloodbank_services_data.parquet",
+            "tag": "[BloodBankService]",
+            "key_columns": [
+                "service"
+            ],
+            "state_name": "BloodBankServices"
+        },
+        {
+            "file": "blood_donation_data.parquet",
+            "tag": "[BloodDonation]",
+            "key_columns": [
+                "rule"
+            ],
+            "state_name": "BloodDonation"
+        },
+        {
+            "file": "accreditation_data.parquet",
+            "tag": "[Accreditation]",
+            "key_columns": [
+                "certification",
+                "attribute"
+            ],
+            "state_name": "Accreditation"
+        },
+        {
+            "file": "company_data.parquet",
+            "tag": "[Company]",
+            "key_columns": [
+                "subject"
+            ],
+            "state_name": "Company"
         }
     ]
 }

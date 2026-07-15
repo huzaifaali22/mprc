@@ -139,7 +139,9 @@ impl TopologicalStreamTagger {
                 0.0
             };
 
-            let qualifies = (obj.type_ == "ENTITY" && overlap_ratio >= 0.99)
+            // ATTR (a column name) tags exactly like an ENTITY: near-total overlap
+            // with the attribute word so a lone "price" qualifies but noise does not.
+            let qualifies = ((obj.type_ == "ENTITY" || obj.type_ == "ATTR") && overlap_ratio >= 0.99)
                 || (obj.type_ == "INTENT" && overlap_ratio >= 0.3);
 
             if qualifies {
@@ -154,10 +156,17 @@ impl TopologicalStreamTagger {
             }
         }
 
+        // ENTITY outranks ATTR (so a real entity claims its words first), both
+        // outrank INTENT.
+        let rank = |t: &str| match t {
+            "ENTITY" => 2u8,
+            "ATTR" => 1u8,
+            _ => 0u8,
+        };
         winning_blocks.sort_by(|a, b| {
-            let a_key = (a.obj.type_ == "ENTITY", a.score);
-            let b_key = (b.obj.type_ == "ENTITY", b.score);
-            b_key.partial_cmp(&a_key).unwrap()
+            (rank(&b.obj.type_), b.score)
+                .partial_cmp(&(rank(&a.obj.type_), a.score))
+                .unwrap()
         });
 
         let mut final_blocks: Vec<Block> = Vec::new();
@@ -165,7 +174,7 @@ impl TopologicalStreamTagger {
 
         for block in winning_blocks {
             let block_indices: HashSet<usize> = (block.start_idx..=block.end_idx).collect();
-            if block.obj.type_ == "ENTITY" {
+            if block.obj.type_ == "ENTITY" || block.obj.type_ == "ATTR" {
                 if block_indices.is_disjoint(&covered_indices) {
                     covered_indices.extend(block_indices);
                     final_blocks.push(block);
@@ -182,7 +191,7 @@ impl TopologicalStreamTagger {
         let mut output = query_text.to_string();
 
         for block in blocks {
-            if block.obj.type_ == "ENTITY" {
+            if block.obj.type_ == "ENTITY" || block.obj.type_ == "ATTR" {
                 let raw_entity_text = &block.obj.text;
                 let tag = &block.obj.tag;
                 if let Ok(re) = regex::RegexBuilder::new(&regex::escape(raw_entity_text))
