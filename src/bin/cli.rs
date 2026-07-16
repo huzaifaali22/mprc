@@ -216,6 +216,12 @@ fn main() {
                 state_name_for_file(&config_path, filename)
             });
 
+            println!("\n--- Classification ---");
+            match faq_match.and_then(|block| block.obj.classification.clone()) {
+                Some(c) => println!("{}", c),
+                None => println!("(none)"),
+            }
+
             println!("\n--- DIFFUSION RESOLUTION ---");
             let mut state = resolver.resolve_with_hint(&blocks, &wn, preferred_table.as_deref());
             if let Some(s) = &mut state {

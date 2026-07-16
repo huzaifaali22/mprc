@@ -4,6 +4,7 @@
 //   Question: <text>
 //   Answer:   <text>
 //   ExternalRef: <json>   (optional, precedes the next Question:)
+//   Classification: <text> (optional, precedes the next Question:)
 
 use calamine::{open_workbook, Reader, Xlsx};
 use std::error::Error;
@@ -12,6 +13,7 @@ pub struct Faq {
     pub q: String,
     pub a: String,
     pub external_ref: Option<String>,
+    pub classification: Option<String>,
 }
 
 pub fn read_faqs(path: &str) -> Result<Vec<Faq>, Box<dyn Error>> {
@@ -41,6 +43,7 @@ pub fn read_faqs(path: &str) -> Result<Vec<Faq>, Box<dyn Error>> {
                     q: qq,
                     a: val,
                     external_ref: None,
+                    classification: None,
                 });
             }
         } else if tag == "ExternalRef:" {
@@ -48,6 +51,10 @@ pub fn read_faqs(path: &str) -> Result<Vec<Faq>, Box<dyn Error>> {
             // Question:), so it updates the FAQ just pushed.
             if let Some(last) = faqs.last_mut() {
                 last.external_ref = Some(val);
+            }
+        } else if tag == "Classification:" {
+            if let Some(last) = faqs.last_mut() {
+                last.classification = Some(val);
             }
         }
     }

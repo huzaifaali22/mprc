@@ -33,6 +33,7 @@ pub struct DictEntry {
     pub type_: String,
     pub raw_answer: Option<String>,
     pub external_ref: Option<String>,
+    pub classification: Option<String>,
 }
 
 pub fn get_composite_tensor(text: &str, wn: &WordNet) -> ([i64; 4], [i64; 4]) {
@@ -80,6 +81,7 @@ fn ingest_reference_table(parquet_path: &str, tag_name: &str, key_columns: &[Str
                     type_: "ENTITY".to_string(),
                     raw_answer: None,
                     external_ref: None,
+                    classification: None,
                 });
             }
         }
@@ -108,6 +110,7 @@ fn ingest_attribute_names(parquet_path: &str, key_columns: &[String]) -> Vec<Dic
             type_: "ATTR".to_string(),
             raw_answer: None,
             external_ref: None,
+            classification: None,
         });
     }
     out
@@ -296,6 +299,7 @@ pub fn build_index(
             type_: "INTENT".to_string(),
             raw_answer: Some(faq.a.clone()),
             external_ref: faq.external_ref.clone(),
+            classification: faq.classification.clone(),
         });
     }
 
@@ -337,6 +341,7 @@ pub fn build_index(
     dict_table.add_utf8("type", unified_dictionary.iter().map(|o| Some(o.type_.clone())).collect());
     dict_table.add_utf8("raw_answer", unified_dictionary.iter().map(|o| o.raw_answer.clone()).collect());
     dict_table.add_utf8("external_ref", unified_dictionary.iter().map(|o| o.external_ref.clone()).collect());
+    dict_table.add_utf8("classification", unified_dictionary.iter().map(|o| o.classification.clone()).collect());
 
     let mut emb_table = Table::new();
     emb_table.add_int64("obj_id", rec_obj_id);

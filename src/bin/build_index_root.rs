@@ -43,6 +43,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     faq_table.add_utf8("q", faqs.iter().map(|f| Some(f.q.clone())).collect());
     faq_table.add_utf8("a", faqs.iter().map(|f| Some(f.a.clone())).collect());
     faq_table.add_utf8("external_ref", faqs.iter().map(|f| f.external_ref.clone()).collect());
+    faq_table.add_utf8("classification", faqs.iter().map(|f| f.classification.clone()).collect());
     parquet_io::write_parquet("faqs_metadata.parquet", &faq_table)?;
 
     let mut emb_table = Table::new();
