@@ -29,6 +29,32 @@ pub fn stopwords() -> &'static HashSet<&'static str> {
             "mustn", "mustn't", "needn", "needn't", "shan", "shan't", "shouldn", "shouldn't",
             "wasn", "wasn't", "weren", "weren't", "won", "won't", "wouldn", "wouldn't",
             "please", "tell", "know", "could",
+            // Roman Urdu function words (particles, pronouns, auxiliary/"to do"
+            // verb forms, question words) — mirrors the English stopwords
+            // above so mixed-language queries like "Awan town lab ka time kya
+            // h" or "kya ap ... provide krty h" don't have their content
+            // words (branch names, "time", "provide") drowned out by grammar.
+            "ka", "ki", "ke", "kaa", "kii", "kay",
+            "hai", "hain", "h", "hy", "ha", "hoga", "hogi", "hoon", "hun",
+            "ho", "hota", "hoti", "hotay", "hotey",
+            "kya", "kyun", "kiun", "kaisay", "kaise", "kese", "kahan", "kaha",
+            "kab", "kaun", "kis", "kisi", "kitna", "kitni", "kitne",
+            "kar", "kr", "krna", "karna", "krny", "karny", "krta", "karta",
+            "krti", "karti", "krte", "karte", "krty", "karty", "kiya", "kia",
+            "hua", "hui", "hue", "huay",
+            "ap", "aap", "tum", "tu", "hum", "hm", "unn", "un", "iss", "is",
+            "uss", "us", "ye", "yeh", "wo", "woh", "inn", "unhein", "unhe",
+            "mein", "me", "mujhe", "mjhy", "mera", "meri", "mere",
+            "tera", "teri", "tere", "uska", "uski", "uske", "iska", "iski", "iske",
+            "hamara", "hamari", "hamare",
+            "se", "sy", "ko", "ku", "pe", "pr", "par",
+            "tha", "thi", "thay", "the",
+            "raha", "rha", "rahi", "rhi", "rahay", "rhy", "rahey",
+            "liye", "liy", "lye", "wala", "wali", "walay", "waly",
+            "jo", "bhi", "nahi", "nahin", "nhi", "haan", "han",
+            "aur", "ya", "lekin", "magar", "agar", "phir", "abhi",
+            "sab", "sub", "bas", "bs", "sirf", "bhai", "yaar",
+            "tw", "to",
         ]
         .into_iter()
         .collect()
@@ -40,6 +66,18 @@ fn normalize(text: &str) -> String {
         .chars()
         .filter(|c| !c.is_ascii_punctuation())
         .collect()
+}
+
+/// Canonicalizes known word-level abbreviation equivalents to a single form
+/// so index-time entity text (e.g. "Dr Asma Abdullah") and query-time text
+/// (e.g. "doctor Asma Abdullah") tokenize identically. Applied uniformly by
+/// `get_tokens`, so both indexing and querying stay in sync automatically —
+/// no separate synonym table to keep in step.
+fn canonicalize_abbreviation(word: &str) -> &str {
+    match word {
+        "doctor" => "dr",
+        _ => word,
+    }
 }
 
 /// Cleans, tokenizes, removes stopwords, splits concatenated compound words
@@ -57,6 +95,7 @@ pub fn get_tokens(text: &str, wn: &WordNet) -> Vec<String> {
 
     let mut split_words: Vec<String> = Vec::new();
     for w in words {
+        let w = canonicalize_abbreviation(w);
         if w.is_empty() || sw.contains(w) {
             continue;
         }

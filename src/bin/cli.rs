@@ -63,17 +63,35 @@ fn main() {
             println!("\n--- TOPOLOGICAL NER STREAM ---");
             println!("{}", tagged_stream);
 
-            println!("\n--- DIFFUSION RESOLUTION ---");
-            match resolver.resolve(&blocks, &wn) {
-                Some(state) => println!("-> Resonant Database State: {}", python_dict_repr(&state)),
-                None => println!("-> No dynamic state resolved."),
-            }
-
             let faq_match = blocks
                 .iter()
                 .filter(|b| b.obj.type_ == "INTENT")
                 .max_by(|a, b| a.score.partial_cmp(&b.score).unwrap());
             if let Some(block) = faq_match {
+                if let Some(classification) = &block.obj.classification {
+                    println!("\n--- Classification ---");
+                    println!("{}", classification);
+                }
+            }
+
+            // Which section to show depends on whether the matched FAQ has an
+            // external_ref: present -> the answer is data-driven, so show the
+            // resolved state and hide the canned FAQ text; missing -> there's
+            // no structured lookup behind it, so show the canned answer and
+            // hide diffusion resolution. With no FAQ match at all there's no
+            // canned answer to show either way, so diffusion resolution wins.
+            let has_external_ref = faq_match
+                .and_then(|b| b.obj.external_ref.as_deref())
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false);
+
+            if faq_match.is_none() || has_external_ref {
+                println!("\n--- DIFFUSION RESOLUTION ---");
+                match resolver.resolve(&blocks, &wn) {
+                    Some(state) => println!("-> Resonant Database State: {}", python_dict_repr(&state)),
+                    None => println!("-> No dynamic state resolved."),
+                }
+            } else if let Some(block) = faq_match {
                 if let Some(answer) = &block.obj.raw_answer {
                     println!("\n--- FAQ ANSWER ---");
                     println!("{}", answer);

@@ -23,6 +23,21 @@ pub struct ReferenceTableConfig {
     pub tag: String,
     pub key_columns: Vec<String>,
     pub state_name: String,
+    /// Optional, generic decode rules for coded List<Int64> columns on this
+    /// table (e.g. a doctor's `days`/`timings`/`specialty` code arrays) — each
+    /// entry names a column plus the lookup parquet file that maps its codes
+    /// back to text. Not specific to any one table/column; any reference
+    /// table can declare as many of these as it has coded columns.
+    #[serde(default)]
+    pub code_columns: Vec<CodeColumnConfig>,
+}
+
+#[derive(Deserialize, Clone)]
+pub struct CodeColumnConfig {
+    pub column: String,
+    pub lookup_file: String,
+    pub code_column: String,
+    pub text_column: String,
 }
 
 #[derive(Clone)]
@@ -32,6 +47,8 @@ pub struct DictEntry {
     pub tag: String,
     pub type_: String,
     pub raw_answer: Option<String>,
+    pub classification: Option<String>,
+    pub external_ref: Option<String>,
 }
 
 pub fn get_composite_tensor(text: &str, wn: &WordNet) -> ([i64; 4], [i64; 4]) {
@@ -78,6 +95,8 @@ fn ingest_reference_table(parquet_path: &str, tag_name: &str, key_columns: &[Str
                     tag: tag_name.to_string(),
                     type_: "ENTITY".to_string(),
                     raw_answer: None,
+                    classification: None,
+                    external_ref: None,
                 });
             }
         }
@@ -93,10 +112,32 @@ pub struct StateRow {
     pub a_cos: [i64; 4],
 }
 
+/// Loads a code -> text lookup table (e.g. `days_code.parquet`) into a map.
+/// Generic over which columns hold the code/text pair, so any coded table
+/// works without bespoke code — only `index_config.json` needs to name it.
+fn load_code_lookup(output_dir: &str, cfg: &CodeColumnConfig) -> HashMap<i64, String> {
+    let mut map = HashMap::new();
+    let lookup_path = format!("{}/{}", output_dir, cfg.lookup_file);
+    let Ok(lookup_table) = parquet_io::read_parquet(&lookup_path) else {
+        eprintln!("Warning: Could not load code lookup {}", lookup_path);
+        return map;
+    };
+    for row in 0..lookup_table.num_rows {
+        let code_str = lookup_table.row_str(&cfg.code_column, row);
+        let text = lookup_table.row_str(&cfg.text_column, row);
+        if let Ok(code) = code_str.parse::<i64>() {
+            map.insert(code, text);
+        }
+    }
+    map
+}
+
 fn ingest_database_states(
+    output_dir: &str,
     parquet_path: &str,
     table_name: &str,
     key_columns: &[String],
+    code_columns: &[CodeColumnConfig],
     wn: &WordNet,
 ) -> Vec<StateRow> {
     let mut states = Vec::new();
@@ -104,6 +145,14 @@ fn ingest_database_states(
         eprintln!("Warning: Could not ingest states for {}", parquet_path);
         return states;
     };
+
+    // Build code->text decoders once per configured coded column, generically
+    // (works for any table/column named in index_config.json, not just
+    // doctor days/timings/specialty).
+    let decoders: HashMap<&str, HashMap<i64, String>> = code_columns
+        .iter()
+        .map(|cc| (cc.column.as_str(), load_code_lookup(output_dir, cc)))
+        .collect();
 
     for row in 0..table.num_rows {
         let mut key_values = Vec::new();
@@ -115,7 +164,22 @@ fn ingest_database_states(
         }
         let signature = key_values.join(" ");
         let (comp_sin, comp_cos) = get_composite_tensor(&signature, wn);
-        let raw_data = parquet_io::row_to_json(&table, row);
+        let mut raw_data = parquet_io::row_to_json(&table, row);
+
+        if let serde_json::Value::Object(map) = &mut raw_data {
+            for (col_name, decode_map) in &decoders {
+                if let Some(serde_json::Value::Array(arr)) = map.get(*col_name) {
+                    let decoded: Vec<serde_json::Value> = arr
+                        .iter()
+                        .map(|v| match v.as_i64().and_then(|code| decode_map.get(&code)) {
+                            Some(text) => serde_json::Value::String(text.clone()),
+                            None => v.clone(),
+                        })
+                        .collect();
+                    map.insert(col_name.to_string(), serde_json::Value::Array(decoded));
+                }
+            }
+        }
 
         states.push(StateRow {
             state_id: format!("{}_{}", table_name, row),
@@ -243,14 +307,44 @@ pub fn build_index(
         unified_dictionary.extend(ingest_reference_table(&table_path, &t.tag, &t.key_columns));
     }
 
+    // Classification (e.g. "Appointment", "Radiology") and external_ref
+    // (which reference table/columns back a structured answer, if any)
+    // aren't in the FAQ Excel sheet itself — both are pre-baked per-question
+    // in faqs_metadata.parquet. Matched by exact question text rather than
+    // row position, so it stays correct even if the Excel sheet's FAQ order
+    // ever changes relative to that file.
+    let faq_meta_by_question: HashMap<String, (String, String)> = {
+        let path = format!("{}/faqs_metadata.parquet", output_dir);
+        match parquet_io::read_parquet(&path) {
+            Ok(meta) => (0..meta.num_rows)
+                .filter_map(|r| {
+                    let q = meta.row_str("q", r);
+                    if q.is_empty() {
+                        return None;
+                    }
+                    let c = meta.row_str("classification", r);
+                    let ext = meta.row_str("external_ref", r);
+                    Some((q, (c, ext)))
+                })
+                .collect(),
+            Err(_) => {
+                println!("Warning: {} not found. FAQ classification/external_ref will be unavailable.", path);
+                HashMap::new()
+            }
+        }
+    };
+
     let faqs = xlsx_io::read_faqs(data_path)?;
     for (i, faq) in faqs.iter().enumerate() {
+        let meta = faq_meta_by_question.get(&faq.q);
         unified_dictionary.push(DictEntry {
             obj_id: 0,
             text: faq.q.clone(),
             tag: format!("[Intent_FAQ_{}]", i),
             type_: "INTENT".to_string(),
             raw_answer: Some(faq.a.clone()),
+            classification: meta.map(|(c, _)| c.clone()).filter(|c| !c.is_empty()),
+            external_ref: meta.map(|(_, e)| e.clone()).filter(|e| !e.is_empty()),
         });
     }
 
@@ -291,6 +385,8 @@ pub fn build_index(
     dict_table.add_utf8("tag", unified_dictionary.iter().map(|o| Some(o.tag.clone())).collect());
     dict_table.add_utf8("type", unified_dictionary.iter().map(|o| Some(o.type_.clone())).collect());
     dict_table.add_utf8("raw_answer", unified_dictionary.iter().map(|o| o.raw_answer.clone()).collect());
+    dict_table.add_utf8("classification", unified_dictionary.iter().map(|o| o.classification.clone()).collect());
+    dict_table.add_utf8("external_ref", unified_dictionary.iter().map(|o| o.external_ref.clone()).collect());
 
     let mut emb_table = Table::new();
     emb_table.add_int64("obj_id", rec_obj_id);
@@ -316,7 +412,14 @@ pub fn build_index(
     let mut states = Vec::new();
     for t in &config.reference_tables {
         let table_path = format!("{}/{}", output_dir, t.file);
-        states.extend(ingest_database_states(&table_path, &t.state_name, &t.key_columns, wn));
+        states.extend(ingest_database_states(
+            output_dir,
+            &table_path,
+            &t.state_name,
+            &t.key_columns,
+            &t.code_columns,
+            wn,
+        ));
     }
 
     let mut files_to_zip = vec![dict_path.clone(), emb_path.clone()];

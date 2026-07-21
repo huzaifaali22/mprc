@@ -1,22 +1,146 @@
 {
     "reference_tables": [
         {
-            "file": "centers_data.parquet",
+            "file": "location.parquet",
             "tag": "[Location]",
-            "key_columns": ["center_name"],
-            "state_name": "Centers"
+            "key_columns": ["branch_alias"],
+            "state_name": "Branches"
         },
         {
-            "file": "doctors_schedule.parquet",
-            "tag": "[Consultant]",
-            "key_columns": ["doctor_name", "location_name"],
-            "state_name": "DoctorsSchedule"
+            "file": "xray_services.parquet",
+            "tag": "[XRay]",
+            "key_columns": ["X-ray Name"],
+            "state_name": "XRayServices"
         },
         {
             "file": "tests_data.parquet",
             "tag": "[Test]",
             "key_columns": ["test_name"],
             "state_name": "Tests"
+        },
+        {
+            "file": "doctors_data.parquet",
+            "tag": "[Doctor]",
+            "key_columns": ["doctor_name"],
+            "state_name": "DoctorTiming",
+            "code_columns": [
+                { "column": "days", "lookup_file": "days_code.parquet", "code_column": "day_code", "text_column": "day_text" },
+                { "column": "timings", "lookup_file": "timing_codes.parquet", "code_column": "timing_code", "text_column": "timing_text" },
+                { "column": "specialty", "lookup_file": "specialty_codes.parquet", "code_column": "specialty_code", "text_column": "specialty_text" }
+            ]
+        },
+        {
+            "file": "branches_data.parquet",
+            "tag": "[Branch]",
+            "key_columns": [
+                "branch_alias"
+            ],
+            "state_name": "Branches"
+        },
+        {
+            "file": "loyalty_cards_data.parquet",
+            "tag": "[Card]",
+            "key_columns": [
+                "card_name"
+            ],
+            "state_name": "LoyaltyCards"
+        },
+        {
+            "file": "services_data.parquet",
+            "tag": "[Service]",
+            "key_columns": [
+                "services"
+            ],
+            "state_name": "Services"
+        },
+        {
+            "file": "bloodbank_general_data.parquet",
+            "tag": "[BloodBank]",
+            "key_columns": [
+                "subject"
+            ],
+            "state_name": "BloodBanks"
+        },
+        {
+            "file": "bloodbank_services_data.parquet",
+            "tag": "[BloodBankService]",
+            "key_columns": [
+                "service"
+            ],
+            "state_name": "BloodBankServices"
+        },
+        {
+            "file": "blood_donation_data.parquet",
+            "tag": "[BloodDonation]",
+            "key_columns": [
+                "rule"
+            ],
+            "state_name": "BloodDonation"
+        },
+        {
+            "file": "accreditation_data.parquet",
+            "tag": "[Accreditation]",
+            "key_columns": [
+                "certification",
+                "attribute"
+            ],
+            "state_name": "Accreditation"
+        },
+        {
+            "file": "company_data.parquet",
+            "tag": "[Company]",
+            "key_columns": [
+                "subject"
+            ],
+            "state_name": "Company"
+        },
+        {
+            "file": "portable_xray_cities.parquet",
+            "tag": "[City]",
+            "key_columns": ["City"],
+            "state_name": "PortableXRayCities"
+        },
+        {
+            "file": "discount_offers.parquet",
+            "tag": "[RadService]",
+            "key_columns": ["Radiology Service", "City"],
+            "state_name": "DiscountOffers"
+        },
+        {
+            "file": "vaccines.parquet",
+            "tag": "[Vaccine]",
+            "key_columns": ["Vaccine Name"],
+            "state_name": "Vaccines"
+        },
+        {
+            "file": "home_care_cities.parquet",
+            "tag": "[City]",
+            "key_columns": ["City"],
+            "state_name": "HomeCareCities"
+        },
+        {
+            "file": "test_fasting_data.parquet",
+            "tag": "[Test]",
+            "key_columns": ["Test Name"],
+            "state_name": "TestFasting"
+        },
+        {
+            "file": "organ_tests_data.parquet",
+            "tag": "[Organ]",
+            "key_columns": ["Organ"],
+            "state_name": "OrganTests"
+        },
+        {
+            "file": "full_body_test_data.parquet",
+            "tag": "[Test]",
+            "key_columns": ["Test Name"],
+            "state_name": "FullBodyTests"
+        },
+        {
+            "file": "ultrasound_cities.parquet",
+            "tag": "[City]",
+            "key_columns": ["City"],
+            "state_name": "UltrasoundCities"
         }
     ]
 }

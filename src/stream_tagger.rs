@@ -15,6 +15,8 @@ pub struct UnifiedEntry {
     pub tag: String,
     pub type_: String,
     pub raw_answer: Option<String>,
+    pub classification: Option<String>,
+    pub external_ref: Option<String>,
 }
 
 #[derive(Clone)]
@@ -58,6 +60,8 @@ impl TopologicalStreamTagger {
                 tag: dict_table.row_str("tag", row),
                 type_: dict_table.row_str("type", row),
                 raw_answer: dict_table.get_utf8("raw_answer").and_then(|v| v.get(row)).and_then(|o| o.clone()),
+                classification: dict_table.get_utf8("classification").and_then(|v| v.get(row)).and_then(|o| o.clone()),
+                external_ref: dict_table.get_utf8("external_ref").and_then(|v| v.get(row)).and_then(|o| o.clone()),
             };
             obj_lengths.insert(entry.obj_id, tokenizer::get_tokens(&entry.text, wn).len());
             unified_dict.push(entry);
@@ -88,13 +92,6 @@ impl TopologicalStreamTagger {
         let tokens = tokenizer::get_tokens(query_text, wn);
         if tokens.is_empty() {
             return Vec::new();
-        }
-
-        // OOV check: fail closed if any token doesn't exist in the embeddings database.
-        for token in &tokens {
-            if !self.token_index.contains_key(token) {
-                return Vec::new();
-            }
         }
 
         let num_objs = self.unified_dict.len();
