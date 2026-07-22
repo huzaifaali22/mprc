@@ -115,7 +115,7 @@ impl TopologicalExtractor {
         let row = matched_rows[0];
         let mut format_dict = extracted_slots.clone();
         for col in &return_cols {
-            format_dict.insert(col.clone(), table.row_str(col, row));
+            format_dict.insert(col.clone(), table.row_any_str(col, row));
         }
 
         match format_template(&template, &format_dict) {

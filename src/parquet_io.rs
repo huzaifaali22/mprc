@@ -1,8 +1,8 @@
 // Generic typed-column Parquet table I/O shared by every indexer/retriever
-// module. Schemas in this project use Int64, Utf8, or List<Int64> columns
-// (the latter for coded multi-value fields like doctor days/timings/specialty).
+// module. Schemas in this project use Int64, Utf8, Boolean, or List<Int64>
+// columns (the latter for coded multi-value fields like doctor days/timings/specialty).
 
-use arrow::array::{Array, ArrayRef, Int64Array, Int64Builder, ListArray, ListBuilder, StringArray};
+use arrow::array::{Array, ArrayRef, BooleanArray, Int64Array, Int64Builder, ListArray, ListBuilder, StringArray};
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::record_batch::RecordBatch;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
@@ -16,6 +16,7 @@ pub enum Column {
     Int64(Vec<i64>),
     Utf8(Vec<Option<String>>),
     ListInt64(Vec<Vec<i64>>),
+    Bool(Vec<Option<bool>>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -23,6 +24,7 @@ enum ColKind {
     Int64,
     Utf8,
     ListInt64,
+    Bool,
 }
 
 #[derive(Default)]
@@ -51,6 +53,11 @@ impl Table {
         self.columns.push((name.to_string(), Column::ListInt64(data)));
     }
 
+    pub fn add_bool(&mut self, name: &str, data: Vec<Option<bool>>) {
+        self.num_rows = self.num_rows.max(data.len());
+        self.columns.push((name.to_string(), Column::Bool(data)));
+    }
+
     pub fn get_int64(&self, name: &str) -> Option<&Vec<i64>> {
         self.columns.iter().find(|(n, _)| n == name).and_then(|(_, c)| match c {
             Column::Int64(v) => Some(v),
@@ -72,6 +79,13 @@ impl Table {
         })
     }
 
+    pub fn get_bool(&self, name: &str) -> Option<&Vec<Option<bool>>> {
+        self.columns.iter().find(|(n, _)| n == name).and_then(|(_, c)| match c {
+            Column::Bool(v) => Some(v),
+            _ => None,
+        })
+    }
+
     pub fn row_str(&self, col: &str, row: usize) -> String {
         self.get_utf8(col)
             .and_then(|v| v.get(row))
@@ -85,6 +99,31 @@ impl Table {
 
     pub fn row_list_i64(&self, col: &str, row: usize) -> Vec<i64> {
         self.get_list_int64(col).and_then(|v| v.get(row)).cloned().unwrap_or_default()
+    }
+
+    pub fn row_bool(&self, col: &str, row: usize) -> bool {
+        self.get_bool(col).and_then(|v| v.get(row)).copied().flatten().unwrap_or(false)
+    }
+
+    /// Stringifies a cell regardless of the column's underlying type —
+    /// for callers (like the FAQ external_ref extractor) that format
+    /// arbitrary columns into text without knowing their type ahead of time.
+    pub fn row_any_str(&self, col: &str, row: usize) -> String {
+        match self.columns.iter().find(|(n, _)| n == col).map(|(_, c)| c) {
+            Some(Column::Utf8(v)) => v.get(row).and_then(|o| o.clone()).unwrap_or_default(),
+            Some(Column::Int64(v)) => v.get(row).map(|n| n.to_string()).unwrap_or_default(),
+            Some(Column::Bool(v)) => v
+                .get(row)
+                .copied()
+                .flatten()
+                .map(|b| b.to_string())
+                .unwrap_or_default(),
+            Some(Column::ListInt64(v)) => v
+                .get(row)
+                .map(|list| list.iter().map(i64::to_string).collect::<Vec<_>>().join(","))
+                .unwrap_or_default(),
+            None => String::new(),
+        }
     }
 }
 
@@ -113,6 +152,10 @@ pub fn write_parquet(path: &str, table: &Table) -> Result<(), Box<dyn Error>> {
                     builder.append(true);
                 }
                 arrays.push(Arc::new(builder.finish()));
+            }
+            Column::Bool(v) => {
+                fields.push(Field::new(name, DataType::Boolean, true));
+                arrays.push(Arc::new(BooleanArray::from(v.clone())));
             }
         }
     }
@@ -143,6 +186,10 @@ pub fn row_to_json(table: &Table, row: usize) -> serde_json::Value {
                     .map(serde_json::Value::from)
                     .collect(),
             ),
+            Column::Bool(v) => match v.get(row).copied().flatten() {
+                Some(b) => serde_json::Value::Bool(b),
+                None => serde_json::Value::Null,
+            },
         };
         map.insert(name.clone(), val);
     }
@@ -157,6 +204,7 @@ pub fn read_parquet(path: &str) -> Result<Table, Box<dyn Error>> {
     let mut int_cols: HashMap<String, Vec<i64>> = HashMap::new();
     let mut str_cols: HashMap<String, Vec<Option<String>>> = HashMap::new();
     let mut list_cols: HashMap<String, Vec<Vec<i64>>> = HashMap::new();
+    let mut bool_cols: HashMap<String, Vec<Option<bool>>> = HashMap::new();
     let mut col_order: Vec<(String, ColKind)> = Vec::new();
 
     for batch_result in reader {
@@ -212,6 +260,16 @@ pub fn read_parquet(path: &str) -> Result<Table, Box<dyn Error>> {
                         col_order.push((name.clone(), ColKind::ListInt64));
                     }
                 }
+                DataType::Boolean => {
+                    let arr = col.as_any().downcast_ref::<BooleanArray>().unwrap();
+                    let entry = bool_cols.entry(name.clone()).or_default();
+                    for j in 0..arr.len() {
+                        entry.push(if arr.is_null(j) { None } else { Some(arr.value(j)) });
+                    }
+                    if !col_order.iter().any(|(n, _)| n == &name) {
+                        col_order.push((name.clone(), ColKind::Bool));
+                    }
+                }
                 _ => {}
             }
         }
@@ -223,6 +281,7 @@ pub fn read_parquet(path: &str) -> Result<Table, Box<dyn Error>> {
             ColKind::Int64 => table.add_int64(&name, int_cols.remove(&name).unwrap_or_default()),
             ColKind::Utf8 => table.add_utf8(&name, str_cols.remove(&name).unwrap_or_default()),
             ColKind::ListInt64 => table.add_list_int64(&name, list_cols.remove(&name).unwrap_or_default()),
+            ColKind::Bool => table.add_bool(&name, bool_cols.remove(&name).unwrap_or_default()),
         }
     }
 
