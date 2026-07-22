@@ -128,6 +128,58 @@ pub fn get_tokens(text: &str, wn: &WordNet) -> Vec<String> {
         .collect()
 }
 
+/// Same tokenization pipeline as `get_tokens`, but also records which
+/// whitespace-delimited word of the ORIGINAL (un-normalized) query text each
+/// output token came from — used to highlight matched spans back in the raw
+/// query text (stream_tagger's NER-stream display). Kept as a separate
+/// function, duplicating the pipeline rather than sharing code with
+/// `get_tokens`, so that function (used by index-building and every other
+/// caller) stays byte-for-byte untouched.
+///
+/// Splits the RAW text first and normalizes each word independently (unlike
+/// `get_tokens`, which normalizes the whole text before splitting) so a
+/// word that's pure punctuation becomes an empty string at its own index
+/// instead of vanishing and shifting later word indices out of alignment.
+pub fn get_tokens_with_word_idx(text: &str, wn: &WordNet) -> Vec<(String, usize)> {
+    let raw_words: Vec<&str> = text.split_whitespace().collect();
+    let sw = stopwords();
+
+    let mut split_words: Vec<(String, usize)> = Vec::new();
+    for (raw_idx, raw_w) in raw_words.iter().enumerate() {
+        let cleaned: String = raw_w.to_lowercase().chars().filter(|c| !c.is_ascii_punctuation()).collect();
+        let w = canonicalize_abbreviation(&cleaned).to_string();
+        if w.is_empty() || sw.contains(w.as_str()) {
+            continue;
+        }
+
+        if w.chars().count() > 6 && !wn.has_synsets(&w) {
+            let chars: Vec<char> = w.chars().collect();
+            let mut split_found = false;
+            for i in 3..chars.len().saturating_sub(2) {
+                let left: String = chars[..i].iter().collect();
+                let right: String = chars[i..].iter().collect();
+                if wn.has_synsets(&left) && wn.has_synsets(&right) {
+                    split_words.push((left, raw_idx));
+                    split_words.push((right, raw_idx));
+                    split_found = true;
+                    break;
+                }
+            }
+            if !split_found {
+                split_words.push((w, raw_idx));
+            }
+        } else {
+            split_words.push((w, raw_idx));
+        }
+    }
+
+    split_words
+        .into_iter()
+        .filter(|(w, _)| !sw.contains(w.as_str()))
+        .map(|(w, idx)| (porter::stem(&w), idx))
+        .collect()
+}
+
 /// The bare-bones tokenizer duplicated locally in the root-level experiment
 /// scripts (build_index.py, mprc_4d_engine.py, mprc_token_engine.py): no
 /// stopwords, no stemming, no WordNet — just lowercase + strip punctuation + split.

@@ -24,6 +24,10 @@ pub struct Block {
     pub obj: UnifiedEntry,
     pub start_idx: usize,
     pub end_idx: usize,
+    /// Index into the raw (whitespace-split) query text of the first word
+    /// that matched this block — used for tag placement in
+    /// `emit_tagged_stream`, independent of the entity's own stored text.
+    pub raw_word_start: usize,
     pub score: f64,
 }
 
@@ -89,10 +93,12 @@ impl TopologicalStreamTagger {
     }
 
     pub fn search_blocks_shift(&self, query_text: &str, wn: &WordNet, max_positional_shift: i64) -> Vec<Block> {
-        let tokens = tokenizer::get_tokens(query_text, wn);
-        if tokens.is_empty() {
+        let indexed_tokens = tokenizer::get_tokens_with_word_idx(query_text, wn);
+        if indexed_tokens.is_empty() {
             return Vec::new();
         }
+        let tokens: Vec<String> = indexed_tokens.iter().map(|(t, _)| t.clone()).collect();
+        let raw_word_idx: Vec<usize> = indexed_tokens.iter().map(|(_, i)| *i).collect();
 
         let num_objs = self.unified_dict.len();
         let mut scores: Vec<f64> = vec![0.0; num_objs];
@@ -146,6 +152,7 @@ impl TopologicalStreamTagger {
                     obj: obj.clone(),
                     start_idx,
                     end_idx,
+                    raw_word_start: raw_word_idx[start_idx],
                     score,
                 });
             }
@@ -176,21 +183,29 @@ impl TopologicalStreamTagger {
     }
 
     pub fn emit_tagged_stream(&self, query_text: &str, blocks: &[Block]) -> String {
-        let mut output = query_text.to_string();
+        let words: Vec<&str> = query_text.split_whitespace().collect();
+        let mut prefixes: Vec<String> = vec![String::new(); words.len()];
+        let mut intent_tag: Option<&str> = None;
 
         for block in blocks {
             if block.obj.type_ == "ENTITY" {
-                let raw_entity_text = &block.obj.text;
-                let tag = &block.obj.tag;
-                if let Ok(re) = regex::RegexBuilder::new(&regex::escape(raw_entity_text))
-                    .case_insensitive(true)
-                    .build()
-                {
-                    output = re.replace_all(&output, |caps: &regex::Captures| format!("{}{}", tag, &caps[0])).to_string();
+                if let Some(p) = prefixes.get_mut(block.raw_word_start) {
+                    p.push_str(&block.obj.tag);
                 }
             } else if block.obj.type_ == "INTENT" {
-                output = format!("{} {}", block.obj.tag, output);
+                intent_tag = Some(&block.obj.tag);
             }
+        }
+
+        let mut output = words
+            .iter()
+            .enumerate()
+            .map(|(i, w)| format!("{}{}", prefixes[i], w))
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        if let Some(tag) = intent_tag {
+            output = format!("{} {}", tag, output);
         }
 
         output

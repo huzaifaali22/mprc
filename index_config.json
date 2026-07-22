@@ -13,12 +13,6 @@
             "state_name": "XRayServices"
         },
         {
-            "file": "tests_data.parquet",
-            "tag": "[Test]",
-            "key_columns": ["test_name"],
-            "state_name": "Tests"
-        },
-        {
             "file": "doctors_data.parquet",
             "tag": "[Doctor]",
             "key_columns": ["doctor_name"],
@@ -141,6 +135,24 @@
             "tag": "[City]",
             "key_columns": ["City"],
             "state_name": "UltrasoundCities"
+        },
+        {
+            "file": "pregnancy_ultrasound.parquet",
+            "tag": "[PregnancyUltrasound]",
+            "key_columns": ["Ultrasound Name"],
+            "state_name": "PregnancyUltrasound"
+        },
+        {
+            "file": "pregnancy_ultrasound.parquet",
+            "tag": "[PregnancyWeeks]",
+            "key_columns": ["Recommended Pregnancy Weeks"],
+            "state_name": "PregnancyUltrasoundWeeks"
+        },
+        {
+            "file": "Test_data.parquet",
+            "tag": "[Test]",
+            "key_columns": ["Name"],
+            "state_name": "Tests"
         }
     ]
 }
