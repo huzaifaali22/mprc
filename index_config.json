@@ -113,22 +113,10 @@
             "state_name": "HomeCareCities"
         },
         {
-            "file": "test_fasting_data.parquet",
-            "tag": "[Test]",
-            "key_columns": ["Test Name"],
-            "state_name": "TestFasting"
-        },
-        {
             "file": "organ_tests_data.parquet",
             "tag": "[Organ]",
             "key_columns": ["Organ"],
             "state_name": "OrganTests"
-        },
-        {
-            "file": "full_body_test_data.parquet",
-            "tag": "[Test]",
-            "key_columns": ["Test Name"],
-            "state_name": "FullBodyTests"
         },
         {
             "file": "ultrasound_cities.parquet",
@@ -152,6 +140,7 @@
             "file": "Test_data.parquet",
             "tag": "[Test]",
             "key_columns": ["Name"],
+            "synonym_columns": ["Synonyms"],
             "state_name": "Tests"
         }
     ]
