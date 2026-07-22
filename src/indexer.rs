@@ -30,6 +30,15 @@ pub struct ReferenceTableConfig {
     /// table can declare as many of these as it has coded columns.
     #[serde(default)]
     pub code_columns: Vec<CodeColumnConfig>,
+    /// Optional columns holding pipe-delimited alternate names for the same
+    /// row (e.g. a test's `Synonyms` cell "Urine C/E|Urine D/R|Urine R/E").
+    /// Each piece is ingested as its own searchable ENTITY under the same
+    /// `tag`, so short/abbreviated query terms can match without requiring
+    /// the full primary name. Separate from `key_columns` because those
+    /// columns represent different entity concepts (e.g. a service name vs.
+    /// a city) and must not all collapse into one tag.
+    #[serde(default)]
+    pub synonym_columns: Vec<String>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -71,7 +80,12 @@ pub fn get_composite_tensor(text: &str, wn: &WordNet) -> ([i64; 4], [i64; 4]) {
     (comp_sin, comp_cos)
 }
 
-fn ingest_reference_table(parquet_path: &str, tag_name: &str, key_columns: &[String]) -> Vec<DictEntry> {
+fn ingest_reference_table(
+    parquet_path: &str,
+    tag_name: &str,
+    key_columns: &[String],
+    synonym_columns: &[String],
+) -> Vec<DictEntry> {
     let mut out = Vec::new();
     let Ok(table) = parquet_io::read_parquet(parquet_path) else {
         eprintln!("Warning: Could not ingest {}", parquet_path);
@@ -98,6 +112,30 @@ fn ingest_reference_table(parquet_path: &str, tag_name: &str, key_columns: &[Str
                     classification: None,
                     external_ref: None,
                 });
+            }
+        }
+    }
+
+    for syn_col in synonym_columns {
+        let Some(syn_vals) = table.get_utf8(syn_col) else { continue };
+        for v in syn_vals {
+            let Some(v) = v else { continue };
+            for piece in v.split('|') {
+                let lower = piece.trim().to_lowercase();
+                if lower.is_empty() {
+                    continue;
+                }
+                if seen.insert(lower.clone()) {
+                    out.push(DictEntry {
+                        obj_id: 0,
+                        text: lower,
+                        tag: tag_name.to_string(),
+                        type_: "ENTITY".to_string(),
+                        raw_answer: None,
+                        classification: None,
+                        external_ref: None,
+                    });
+                }
             }
         }
     }
@@ -304,7 +342,7 @@ pub fn build_index(
     let mut unified_dictionary: Vec<DictEntry> = Vec::new();
     for t in &config.reference_tables {
         let table_path = format!("{}/{}", output_dir, t.file);
-        unified_dictionary.extend(ingest_reference_table(&table_path, &t.tag, &t.key_columns));
+        unified_dictionary.extend(ingest_reference_table(&table_path, &t.tag, &t.key_columns, &t.synonym_columns));
     }
 
     // Classification (e.g. "Appointment", "Radiology") and external_ref
