@@ -3,8 +3,20 @@
 use crate::mprc_math::{get_valid_phase, STRIDE_Y};
 use crate::porter;
 use crate::wordnet::WordNet;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
+
+/// Roman Urdu -> English term dictionary (e.g. "gurday" -> "kidney"), baked
+/// into the binary at compile time from `roman_urdu_synonyms.json`. Kept as
+/// a plain data file (rather than hardcoded match arms) so new terms can be
+/// added without touching this module's logic.
+fn roman_urdu_map() -> &'static HashMap<String, String> {
+    static MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
+    MAP.get_or_init(|| {
+        let raw = include_str!("../roman_urdu_synonyms.json");
+        serde_json::from_str(raw).unwrap_or_default()
+    })
+}
 
 pub fn stopwords() -> &'static HashSet<&'static str> {
     static STOPWORDS: OnceLock<HashSet<&'static str>> = OnceLock::new();
@@ -34,7 +46,7 @@ pub fn stopwords() -> &'static HashSet<&'static str> {
             // above so mixed-language queries like "Awan town lab ka time kya
             // h" or "kya ap ... provide krty h" don't have their content
             // words (branch names, "time", "provide") drowned out by grammar.
-            "ka", "ki", "ke", "kaa", "kii", "kay",
+            "ka", "ki", "ke", "kaa", "kii", "kay", "k",
             "hai", "hain", "h", "hy", "ha", "hoga", "hogi", "hoon", "hun",
             "ho", "hota", "hoti", "hotay", "hotey",
             "kya", "kyun", "kiun", "kaisay", "kaise", "kese", "kahan", "kaha",
@@ -68,15 +80,16 @@ fn normalize(text: &str) -> String {
         .collect()
 }
 
-/// Canonicalizes known word-level abbreviation equivalents to a single form
-/// so index-time entity text (e.g. "Dr Asma Abdullah") and query-time text
-/// (e.g. "doctor Asma Abdullah") tokenize identically. Applied uniformly by
-/// `get_tokens`, so both indexing and querying stay in sync automatically —
-/// no separate synonym table to keep in step.
-fn canonicalize_abbreviation(word: &str) -> &str {
+/// Canonicalizes known word-level abbreviation/translation equivalents to a
+/// single form so index-time entity text (e.g. "Dr Asma Abdullah") and
+/// query-time text (e.g. "doctor Asma Abdullah", or Roman Urdu like "gurday"
+/// for "kidney") tokenize identically. Applied uniformly by `get_tokens`, so
+/// both indexing and querying stay in sync automatically — no separate
+/// synonym table to keep in step.
+fn canonicalize_abbreviation(word: &str) -> String {
     match word {
-        "doctor" => "dr",
-        _ => word,
+        "doctor" => "dr".to_string(),
+        _ => roman_urdu_map().get(word).cloned().unwrap_or_else(|| word.to_string()),
     }
 }
 
@@ -96,11 +109,11 @@ pub fn get_tokens(text: &str, wn: &WordNet) -> Vec<String> {
     let mut split_words: Vec<String> = Vec::new();
     for w in words {
         let w = canonicalize_abbreviation(w);
-        if w.is_empty() || sw.contains(w) {
+        if w.is_empty() || sw.contains(w.as_str()) {
             continue;
         }
 
-        if w.chars().count() > 6 && !wn.has_synsets(w) {
+        if w.chars().count() > 6 && !wn.has_synsets(&w) {
             let chars: Vec<char> = w.chars().collect();
             let mut split_found = false;
             for i in 3..chars.len().saturating_sub(2) {
@@ -114,10 +127,10 @@ pub fn get_tokens(text: &str, wn: &WordNet) -> Vec<String> {
                 }
             }
             if !split_found {
-                split_words.push(w.to_string());
+                split_words.push(w);
             }
         } else {
-            split_words.push(w.to_string());
+            split_words.push(w);
         }
     }
 
@@ -147,7 +160,7 @@ pub fn get_tokens_with_word_idx(text: &str, wn: &WordNet) -> Vec<(String, usize)
     let mut split_words: Vec<(String, usize)> = Vec::new();
     for (raw_idx, raw_w) in raw_words.iter().enumerate() {
         let cleaned: String = raw_w.to_lowercase().chars().filter(|c| !c.is_ascii_punctuation()).collect();
-        let w = canonicalize_abbreviation(&cleaned).to_string();
+        let w = canonicalize_abbreviation(&cleaned);
         if w.is_empty() || sw.contains(w.as_str()) {
             continue;
         }

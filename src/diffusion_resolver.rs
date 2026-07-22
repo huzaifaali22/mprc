@@ -13,6 +13,12 @@ use std::path::Path;
 struct StateEntry {
     table_name: String,
     raw_data: String,
+    /// Lowercased values from only this row's searchable columns (primary
+    /// key column + synonym columns) — matched entities are validated
+    /// against this, not the full row, so a phrase that merely happens to
+    /// appear inside an unrelated free-text field (e.g. `HowUsed`) can't
+    /// cause a false-positive row match.
+    searchable_text: String,
     q_sin: [i64; 4],
 }
 
@@ -50,6 +56,7 @@ impl TopologicalDiffusionResolver {
                     state_rows.push(StateEntry {
                         table_name: table.row_str("table_name", row),
                         raw_data: table.row_str("raw_data", row),
+                        searchable_text: table.row_str("searchable_text", row),
                         q_sin: [
                             table.row_i64("q_sin_0", row),
                             table.row_i64("q_sin_1", row),
@@ -147,14 +154,9 @@ impl TopologicalDiffusionResolver {
             let mut min_dist = i64::MAX;
 
             for s in self.state_rows.iter().filter(|s| &s.table_name == table_name) {
-                let Ok(data) = serde_json::from_str::<serde_json::Value>(&s.raw_data) else {
-                    continue;
-                };
-                let vals = row_str_values(&data);
-
                 let mut valid = true;
                 for ent in &relevant_entities {
-                    if !vals.iter().any(|v| v.contains(&ent.text)) {
+                    if !s.searchable_text.contains(&ent.text) {
                         valid = false;
                         break;
                     }
@@ -162,6 +164,10 @@ impl TopologicalDiffusionResolver {
                 if !valid {
                     continue;
                 }
+
+                let Ok(data) = serde_json::from_str::<serde_json::Value>(&s.raw_data) else {
+                    continue;
+                };
 
                 let dist: i64 = (0..4).map(|i| (s.q_sin[i] - q_sin[i]).abs()).sum();
                 if dist < min_dist {

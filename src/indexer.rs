@@ -146,6 +146,12 @@ pub struct StateRow {
     pub state_id: String,
     pub table_name: String,
     pub raw_data: String,
+    /// Lowercased values from only this row's searchable columns (the
+    /// primary key column + any synonym columns) — the surface that entity
+    /// matches are validated against, kept separate from `raw_data` (which
+    /// holds every column, including free-text fields that must NOT be
+    /// treated as a match source).
+    pub searchable_text: String,
     pub q_sin: [i64; 4],
     pub a_cos: [i64; 4],
 }
@@ -175,6 +181,7 @@ fn ingest_database_states(
     parquet_path: &str,
     table_name: &str,
     key_columns: &[String],
+    synonym_columns: &[String],
     code_columns: &[CodeColumnConfig],
     wn: &WordNet,
 ) -> Vec<StateRow> {
@@ -191,6 +198,16 @@ fn ingest_database_states(
         .iter()
         .map(|cc| (cc.column.as_str(), load_code_lookup(output_dir, cc)))
         .collect();
+
+    // Columns that actually produce searchable ENTITY text for this table
+    // (mirrors `ingest_reference_table`: only the primary key column plus
+    // any synonym columns become entities — not every key_column, and
+    // definitely not free-text description columns).
+    let mut search_cols: Vec<&String> = Vec::new();
+    if let Some(primary) = key_columns.first() {
+        search_cols.push(primary);
+    }
+    search_cols.extend(synonym_columns.iter());
 
     for row in 0..table.num_rows {
         let mut key_values = Vec::new();
@@ -219,10 +236,23 @@ fn ingest_database_states(
             }
         }
 
+        // Lowercased blob of only the searchable columns' values, used at
+        // query time to validate a matched entity against THIS row without
+        // false-positive substring hits inside unrelated free-text fields
+        // (e.g. a "thyroid test" phrase appearing inside another row's
+        // `HowUsed` description).
+        let searchable_text: String = search_cols
+            .iter()
+            .map(|c| table.row_str(c, row).to_lowercase())
+            .filter(|v| !v.is_empty())
+            .collect::<Vec<_>>()
+            .join("|");
+
         states.push(StateRow {
             state_id: format!("{}_{}", table_name, row),
             table_name: table_name.to_string(),
             raw_data: serde_json::to_string(&raw_data).unwrap(),
+            searchable_text,
             q_sin: comp_sin,
             a_cos: comp_cos,
         });
@@ -455,6 +485,7 @@ pub fn build_index(
             &table_path,
             &t.state_name,
             &t.key_columns,
+            &t.synonym_columns,
             &t.code_columns,
             wn,
         ));
@@ -467,6 +498,7 @@ pub fn build_index(
         state_table.add_utf8("state_id", states.iter().map(|s| Some(s.state_id.clone())).collect());
         state_table.add_utf8("table_name", states.iter().map(|s| Some(s.table_name.clone())).collect());
         state_table.add_utf8("raw_data", states.iter().map(|s| Some(s.raw_data.clone())).collect());
+        state_table.add_utf8("searchable_text", states.iter().map(|s| Some(s.searchable_text.clone())).collect());
         for i in 0..4 {
             state_table.add_int64(&format!("q_sin_{}", i), states.iter().map(|s| s.q_sin[i]).collect());
         }
